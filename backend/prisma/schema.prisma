@@ -1,0 +1,328 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  patient
+  doctor
+  admin
+  pharmacy
+  lab
+}
+
+enum AppointmentStatus {
+  pending
+  confirmed
+  cancelled
+  completed
+}
+
+enum AppointmentType {
+  in_person
+  video
+}
+
+enum ConsultationStatus {
+  scheduled
+  ongoing
+  completed
+  cancelled
+}
+
+enum PaymentStatus {
+  pending
+  completed
+  failed
+  refunded
+}
+
+enum NotificationType {
+  info
+  success
+  warning
+  error
+}
+
+model User {
+  id                String              @id @default(uuid())
+  email             String              @unique
+  password          String
+  name              String
+  role              UserRole            @default(patient)
+  avatar            String?
+  phone             String?
+  dateOfBirth       DateTime?
+  gender            String?
+  address           String?
+  twoFactorEnabled  Boolean             @default(false)
+  twoFactorSecret   String?
+  isEmailVerified   Boolean             @default(false)
+  isPhoneVerified   Boolean             @default(false)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  // Relations
+  patientProfile    PatientProfile?
+  doctorProfile     DoctorProfile?
+  appointmentsAsPatient Appointment[]   @relation("PatientAppointments")
+  appointmentsAsDoctor Appointment[]    @relation("DoctorAppointments")
+  healthRecords     HealthRecord[]
+  prescriptions     Prescription[]
+  payments          Payment[]
+  notifications     Notification[]
+  chatMessages      ChatMessage[]
+  reviews           Review[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model PatientProfile {
+  id                String    @id @default(uuid())
+  userId            String    @unique
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bloodType         String?
+  allergies         String?   // JSON array
+  medications       String?   // JSON array
+  emergencyContact  String?
+  emergencyPhone    String?
+  insurance         String?
+  insuranceNumber   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@map("patient_profiles")
+}
+
+model DoctorProfile {
+  id                String    @id @default(uuid())
+  userId            String    @unique
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialization    String
+  qualifications    String    // JSON array
+  experience        Int       // Years
+  license           String
+  bio               String?
+  consultationFee   Float
+  rating            Float     @default(0)
+  reviewCount       Int       @default(0)
+  availability      String?   // JSON schedule
+  hospital          String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@map("doctor_profiles")
+}
+
+model Appointment {
+  id                String              @id @default(uuid())
+  patientId         String
+  patient           User                @relation("PatientAppointments", fields: [patientId], references: [id])
+  doctorId          String
+  doctor            User                @relation("DoctorAppointments", fields: [doctorId], references: [id])
+  date              DateTime
+  time              String
+  type              AppointmentType
+  status            AppointmentStatus   @default(pending)
+  reason            String?
+  notes             String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  // Relations
+  consultation      Consultation?
+  payment           Payment?
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([date])
+  @@map("appointments")
+}
+
+model Consultation {
+  id                String              @id @default(uuid())
+  appointmentId     String              @unique
+  appointment       Appointment         @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  roomId            String              @unique
+  status            ConsultationStatus  @default(scheduled)
+  startTime         DateTime?
+  endTime           DateTime?
+  recordingUrl      String?
+  notes             String?
+  diagnosis         String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  // Relations
+  prescriptions     Prescription[]
+  chatMessages      ChatMessage[]
+
+  @@map("consultations")
+}
+
+model ChatMessage {
+  id                String        @id @default(uuid())
+  consultationId    String
+  consultation      Consultation  @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  senderId          String
+  sender            User          @relation(fields: [senderId], references: [id])
+  message           String
+  createdAt         DateTime      @default(now())
+
+  @@index([consultationId])
+  @@map("chat_messages")
+}
+
+model HealthRecord {
+  id                String    @id @default(uuid())
+  patientId         String
+  patient           User      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  type              String    // lab_report, scan, prescription, etc.
+  title             String
+  description       String?
+  fileUrl           String?
+  fileType          String?
+  uploadedBy        String?
+  date              DateTime  @default(now())
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([patientId])
+  @@index([type])
+  @@map("health_records")
+}
+
+model Prescription {
+  id                String        @id @default(uuid())
+  consultationId    String
+  consultation      Consultation  @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  patientId         String
+  patient           User          @relation(fields: [patientId], references: [id])
+  medications       String        // JSON array of medications
+  dosage            String        // JSON array
+  duration          String
+  instructions      String?
+  issuedAt          DateTime      @default(now())
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  // Relations
+  pharmacyOrders    PharmacyOrder[]
+
+  @@index([patientId])
+  @@map("prescriptions")
+}
+
+model PharmacyOrder {
+  id                String        @id @default(uuid())
+  prescriptionId    String
+  prescription      Prescription  @relation(fields: [prescriptionId], references: [id])
+  status            String        @default("pending") // pending, processing, delivered
+  totalAmount       Float
+  deliveryAddress   String
+  deliveryPhone     String
+  trackingNumber    String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  // Relations
+  payment           Payment?
+
+  @@index([prescriptionId])
+  @@map("pharmacy_orders")
+}
+
+model LabTest {
+  id                String    @id @default(uuid())
+  patientId         String
+  testName          String
+  testType          String
+  status            String    @default("booked") // booked, completed, cancelled
+  scheduledDate     DateTime
+  resultUrl         String?
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  payment           Payment?
+
+  @@index([patientId])
+  @@map("lab_tests")
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  userId            String
+  user              User          @relation(fields: [userId], references: [id])
+  appointmentId     String?       @unique
+  appointment       Appointment?  @relation(fields: [appointmentId], references: [id])
+  pharmacyOrderId   String?       @unique
+  pharmacyOrder     PharmacyOrder? @relation(fields: [pharmacyOrderId], references: [id])
+  labTestId         String?       @unique
+  labTest           LabTest?      @relation(fields: [labTestId], references: [id])
+  amount            Float
+  currency          String        @default("USD")
+  paymentMethod     String        // stripe, paypal, payhere
+  paymentIntentId   String?
+  status            PaymentStatus @default(pending)
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([userId])
+  @@map("payments")
+}
+
+model Notification {
+  id                String            @id @default(uuid())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type              NotificationType
+  title             String
+  message           String
+  isRead            Boolean           @default(false)
+  data              String?           // JSON for additional data
+  createdAt         DateTime          @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+model Review {
+  id                String    @id @default(uuid())
+  doctorId          String
+  doctor            User      @relation(fields: [doctorId], references: [id])
+  patientName       String
+  rating            Int       // 1-5
+  comment           String?
+  createdAt         DateTime  @default(now())
+
+  @@index([doctorId])
+  @@map("reviews")
+}
+
+model EmergencyContact {
+  id                String    @id @default(uuid())
+  latitude          Float
+  longitude         Float
+  name              String
+  type              String    // hospital, clinic, ambulance
+  phone             String
+  address           String
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([latitude, longitude])
+  @@map("emergency_contacts")
+}

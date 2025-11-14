@@ -1,0 +1,46 @@
+# Backend Dockerfile
+FROM node:18-alpine AS builder
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+COPY backend/package*.json ./backend/
+COPY shared/package*.json ./shared/
+
+# Install dependencies
+RUN npm ci
+
+# Copy source code
+COPY backend ./backend
+COPY shared ./shared
+
+# Generate Prisma client
+WORKDIR /app/backend
+RUN npx prisma generate
+
+# Build TypeScript
+RUN npm run build
+
+# Production stage
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+COPY backend/package*.json ./backend/
+
+# Install production dependencies only
+RUN npm ci --production --workspace=backend
+
+# Copy built files
+COPY --from=builder /app/backend/dist ./backend/dist
+COPY --from=builder /app/backend/prisma ./backend/prisma
+COPY --from=builder /app/backend/node_modules/.prisma ./backend/node_modules/.prisma
+
+WORKDIR /app/backend
+
+EXPOSE 3000
+
+CMD ["node", "dist/server.js"]
